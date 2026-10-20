@@ -210,7 +210,7 @@ namespace Optima.Net.Test.Extensions
         public void Zip_ShouldReturnNone_WhenEitherNone()
         {
             var a = Optional<int>.Some(2);
-            var b = Optional<int>.None();
+            var b = Optional<int>.Empty;
             var result = a.Zip(b, (x, y) => x + y);
             Assert.False(result.HasValue);
         }
