@@ -1,4 +1,5 @@
 ﻿using Optima.Net.Exceptions;
+using Optima.Net.Result;
 
 namespace Optima.Net.Extensions
 {
@@ -376,6 +377,30 @@ namespace Optima.Net.Extensions
         {
             if (optional.HasValue)
                 yield return optional.Value;
+        }
+
+        public static Result<T, TError> ToResult<T, TError>(this Optional<T> optional, TError error)
+        {
+            return optional.HasValue
+                ? Result<T, TError>.Ok(optional.Value)
+                : Result<T, TError>.Fail(error);
+        }
+
+        public static Result<T, TError> ToResult<T, TError>(this Optional<T> optional, Func<TError> errorFactory)
+        {
+            return optional.HasValue
+                ? Result<T, TError>.Ok(optional.Value)
+                : Result<T, TError>.Fail(errorFactory());
+        }
+
+        public static async Task<Result<T, TError>> ToResultAsync<T, TError>(this Task<Optional<T>> optional, Func<TError> errorFactory)
+        {
+            return (await optional.ConfigureAwait(false)).ToResult(errorFactory);
+        }
+
+        public static async Task<Result<T, TError>> ToResultAsync<T, TError>(this Task<Optional<T>> optional, TError error)
+        {
+            return (await optional.ConfigureAwait(false)).ToResult(error);
         }
     }
 }
