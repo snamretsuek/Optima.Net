@@ -1,5 +1,9 @@
 # Optima.Net Release Notes
 
+## v2.0.4
+
+Added ToResult extensions for `Optional<T>` and `Task<Optional<T>>`, allowing optional values to participate directly in functional pipelines.
+
 ## v2.0.3
 
 Added fluent validation extensions for `Result<T>` and `Result<T, TError>`, allowing developers to compose validation rules without manually checking each intermediate result.
