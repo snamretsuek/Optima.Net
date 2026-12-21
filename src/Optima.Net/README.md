@@ -608,6 +608,264 @@ Flatten a List\<Optional\<User\>\> cleanly, resulting in a List\<User\> with onl
     var users = optionalUsers.SelectMany(u => u.ToEnumerable());
 ```
 
+### Converting Optional to Result
+
+The `ToResult` and `ToResultAsync` extensions convert an optional
+value into a `Result<T, TError>`, allowing optional values to
+participate directly in functional pipelines.
+
+Available overloads:
+
+| Extension | Description |
+|---|---|
+| `ToResult(error)` | Converts an optional using an existing error instance. |
+| `ToResult(errorFactory)` | Constructs an error only when the optional is empty. |
+| `ToResultAsync(error)` | Converts an asynchronous optional using an existing error instance. |
+| `ToResultAsync(errorFactory)` | Converts an asynchronous optional with lazy error construction. |
+
+**Example: Making a payment**
+
+Consider a payment command handler responsible for:
+
+1. Retrieving the source account.
+2. Retrieving the beneficiary.
+3. Resolving the supported payment currency.
+4. Resolving the applicable payment policy.
+5. Creating and validating the payment.
+6. Posting the payment within a Unit of Work.
+
+**Payment command**
+
+```csharp
+public sealed record MakePaymentCommand(
+    Guid PaymentId,
+    Guid CustomerId,
+    Guid SourceAccountId,
+    Guid BeneficiaryId,
+    decimal Amount,
+    string Currency,
+    string Reference);
+```
+
+**Payment error**
+
+```csharp
+public sealed record MakePaymentError(
+    string Code,
+    string Message)
+{
+    public static MakePaymentError SourceAccountNotFound =>
+        new("PAY001", "The source account was not found.");
+
+    public static MakePaymentError UnsupportedCurrency =>
+        new("PAY002", "The payment currency is not supported.");
+}
+```
+
+**Command handler**
+
+```csharp
+using Optima.Net;
+using Optima.Net.Extensions;
+
+public sealed class MakePaymentCommandHandler
+{
+    private readonly IAccountRepository _accountRepository;
+    private readonly IBeneficiaryRepository _beneficiaryRepository;
+    private readonly ICurrencyProvider _currencyProvider;
+    private readonly IPaymentPolicyProvider _paymentPolicyProvider;
+    private readonly IPaymentLedger _paymentLedger;
+    private readonly IPaymentUnitOfWork _unitOfWork;
+
+    public MakePaymentCommandHandler(
+        IAccountRepository accountRepository,
+        IBeneficiaryRepository beneficiaryRepository,
+        ICurrencyProvider currencyProvider,
+        IPaymentPolicyProvider paymentPolicyProvider,
+        IPaymentLedger paymentLedger,
+        IPaymentUnitOfWork unitOfWork)
+    {
+        _accountRepository = accountRepository;
+        _beneficiaryRepository = beneficiaryRepository;
+        _currencyProvider = currencyProvider;
+        _paymentPolicyProvider = paymentPolicyProvider;
+        _paymentLedger = paymentLedger;
+        _unitOfWork = unitOfWork;
+    }
+
+    public async Task<Result<PaymentReceipt, MakePaymentError>> HandleAsync(
+        MakePaymentCommand command,
+        CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+
+        return await _unitOfWork
+            .ExecuteAsync<PaymentReceipt, MakePaymentError>(async token =>
+            {
+                var account = await _accountRepository
+                    .GetByIdAsync(command.SourceAccountId, token)
+                    .ToResultAsync(MakePaymentError.SourceAccountNotFound)
+                    .ConfigureAwait(false);
+
+                return await account
+                    .BindAsync(
+                        (sourceAccount, innerToken) =>
+                            ResolveBeneficiaryAsync(
+                                command,
+                                sourceAccount,
+                                innerToken),
+                        token)
+                    .ConfigureAwait(false);
+            }, ct)
+            .ConfigureAwait(false);
+    }
+
+    private async Task<Result<PaymentReceipt, MakePaymentError>>
+        ResolveBeneficiaryAsync(
+            MakePaymentCommand command,
+            Account sourceAccount,
+            CancellationToken ct)
+    {
+        var beneficiary = await _beneficiaryRepository
+            .GetByIdAsync(command.BeneficiaryId, ct)
+            .ToResultAsync(() => new MakePaymentError(
+                "PAY003",
+                $"Beneficiary '{command.BeneficiaryId}' was not found."))
+            .ConfigureAwait(false);
+
+        return await beneficiary
+            .BindAsync(
+                (recipient, token) =>
+                    CreateAndPostPaymentAsync(
+                        command,
+                        sourceAccount,
+                        recipient,
+                        token),
+                ct)
+            .ConfigureAwait(false);
+    }
+
+    private async Task<Result<PaymentReceipt, MakePaymentError>>
+        CreateAndPostPaymentAsync(
+            MakePaymentCommand command,
+            Account sourceAccount,
+            Beneficiary beneficiary,
+            CancellationToken ct)
+    {
+        var payment = _currencyProvider
+            .GetCurrency(command.Currency)
+            .ToResult(MakePaymentError.UnsupportedCurrency)
+            .Bind(currency => _paymentPolicyProvider
+                .GetPolicy(sourceAccount.AccountType, currency)
+                .ToResult(() => new MakePaymentError(
+                    "PAY004",
+                    $"No payment policy exists for account type " +
+                    $"'{sourceAccount.AccountType}' and currency " +
+                    $"'{command.Currency}'."))
+                .Bind(policy => Payment.Create(
+                        command.PaymentId,
+                        command.CustomerId,
+                        sourceAccount,
+                        beneficiary,
+                        command.Amount,
+                        currency,
+                        command.Reference,
+                        policy)
+                    .MapError(error => new MakePaymentError(
+                        "PAY005",
+                        error.Message))));
+
+        return await payment
+            .BindAsync(
+                (validPayment, token) =>
+                    _paymentLedger.PostAsync(validPayment, token),
+                ct)
+            .ConfigureAwait(false);
+    }
+}
+```
+
+### How the extensions are applied
+
+**ToResultAsync with an existing error**
+
+Repository operations frequently return a `Task<Optional<T>>`.
+
+The absence of an account can be converted directly into a failed result:
+
+```csharp
+var account = await _accountRepository
+    .GetByIdAsync(command.SourceAccountId, ct)
+    .ToResultAsync(MakePaymentError.SourceAccountNotFound);
+```
+
+### ToResultAsync with an error factory
+
+An error containing context-specific information can be constructed
+only when the beneficiary cannot be found:
+
+```csharp
+var beneficiary = await _beneficiaryRepository
+    .GetByIdAsync(command.BeneficiaryId, ct)
+    .ToResultAsync(() => new MakePaymentError(
+        "PAY003",
+        $"Beneficiary '{command.BeneficiaryId}' was not found."));
+```
+
+### ToResult with an existing error
+
+Synchronous providers can participate in the same functional pattern:
+
+```csharp
+var currency = _currencyProvider
+    .GetCurrency(command.Currency)
+    .ToResult(MakePaymentError.UnsupportedCurrency);
+```
+
+### ToResult with an error factory
+
+More contextual errors can be generated lazily:
+
+```csharp
+var policy = _paymentPolicyProvider
+    .GetPolicy(account.AccountType, currency)
+    .ToResult(() => new MakePaymentError(
+        "PAY004",
+        $"No payment policy exists for '{account.AccountType}'."));
+```
+
+## Expected behaviour
+
+| Scenario | Outcome |
+|---|---|
+| Source account not found | PAY001 |
+| Beneficiary not found | PAY003 |
+| Unsupported currency | PAY002 |
+| Payment policy unavailable | PAY004 |
+| Payment violates a domain rule | PAY005 |
+| Ledger posting fails | Propagates the posting failure |
+| All operations succeed | Returns a payment receipt |
+| Operation cancelled | Propagates cancellation |
+| Unexpected exception occurs | Propagates the exception |
+
+Each dependent operation is executed only when the preceding
+result is successful.
+
+## Benefits
+
+- Eliminates repetitive `HasValue` checks.
+- Supports lazy error construction.
+- Enables composition with `Bind`, `BindAsync` and `MapError`.
+- Provides consistent synchronous and asynchronous behaviour.
+- Preserves cancellation and exception propagation.
+- Keeps error handling explicit without introducing repetitive
+  conditional statements.
+
+> This is an illustrative handler. Repository, provider, domain,
+> ledger and Unit of Work implementations are omitted. A production
+> payment system must independently enforce authorisation, available
+> funds, transaction consistency, concurrency and idempotency.
+
 ## LINQ support
 
 **Select, SelectMany:** query syntax:  

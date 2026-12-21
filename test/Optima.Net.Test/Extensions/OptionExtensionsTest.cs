@@ -210,7 +210,7 @@ namespace Optima.Net.Test.Extensions
         public void Zip_ShouldReturnNone_WhenEitherNone()
         {
             var a = Optional<int>.Some(2);
-            var b = Optional<int>.None();
+            var b = Optional<int>.Empty;
             var result = a.Zip(b, (x, y) => x + y);
             Assert.False(result.HasValue);
         }
@@ -230,6 +230,174 @@ namespace Optima.Net.Test.Extensions
             var none = Optional<string>.Empty;
             var result = none.ToEnumerable().ToList();
             Assert.Empty(result);
+        }
+        [Fact]
+        public void ToResult_ShouldReturnSuccess_WhenSome()
+        {
+            var some = Optional<int>.Some(42);
+            var result = some.ToResult("Value not found");
+
+            Assert.True(result.IsSuccess);
+            Assert.Equal(42, result.Value);
+        }
+
+        [Fact]
+        public void ToResult_ShouldReturnFailure_WhenNone()
+        {
+            var none = Optional<int>.Empty;
+            var result = none.ToResult("Value not found");
+
+            Assert.False(result.IsSuccess);
+            Assert.Equal("Value not found", result.Error);
+        }
+
+        [Fact]
+        public void ToResult_ShouldNotInvokeErrorFactory_WhenSome()
+        {
+            var some = Optional<int>.Some(42);
+            var calls = 0;
+
+            var result = some.ToResult(() =>
+            {
+                calls++;
+                return "Value not found";
+            });
+
+            Assert.True(result.IsSuccess);
+            Assert.Equal(42, result.Value);
+            Assert.Equal(0, calls);
+        }
+
+        [Fact]
+        public void ToResult_ShouldInvokeErrorFactoryOnce_WhenNone()
+        {
+            var none = Optional<int>.Empty;
+            var calls = 0;
+
+            var result = none.ToResult(() =>
+            {
+                calls++;
+                return "Value not found";
+            });
+
+            Assert.False(result.IsSuccess);
+            Assert.Equal("Value not found", result.Error);
+            Assert.Equal(1, calls);
+        }
+
+        [Fact]
+        public async Task ToResultAsync_ShouldReturnSuccess_WhenSome()
+        {
+            var some = Task.FromResult(Optional<int>.Some(42));
+            var result = await some.ToResultAsync("Value not found");
+
+            Assert.True(result.IsSuccess);
+            Assert.Equal(42, result.Value);
+        }
+
+        [Fact]
+        public async Task ToResultAsync_ShouldReturnFailure_WhenNone()
+        {
+            var none = Task.FromResult(Optional<int>.Empty);
+            var result = await none.ToResultAsync("Value not found");
+
+            Assert.False(result.IsSuccess);
+            Assert.Equal("Value not found", result.Error);
+        }
+
+        [Fact]
+        public async Task ToResultAsync_ShouldNotInvokeErrorFactory_WhenSome()
+        {
+            var some = Task.FromResult(Optional<int>.Some(42));
+            var calls = 0;
+
+            var result = await some.ToResultAsync(() =>
+            {
+                calls++;
+                return "Value not found";
+            });
+
+            Assert.True(result.IsSuccess);
+            Assert.Equal(42, result.Value);
+            Assert.Equal(0, calls);
+        }
+
+        [Fact]
+        public async Task ToResultAsync_ShouldInvokeErrorFactoryOnce_WhenNone()
+        {
+            var none = Task.FromResult(Optional<int>.Empty);
+            var calls = 0;
+
+            var result = await none.ToResultAsync(() =>
+            {
+                calls++;
+                return "Value not found";
+            });
+
+            Assert.False(result.IsSuccess);
+            Assert.Equal("Value not found", result.Error);
+            Assert.Equal(1, calls);
+        }
+
+        [Fact]
+        public async Task ToResultAsync_ShouldPropagateCancellation_WhenTaskCancelled()
+        {
+            using var cts = new CancellationTokenSource();
+            cts.Cancel();
+
+            var optional = Task.FromCanceled<Optional<int>>(cts.Token);
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                () => optional.ToResultAsync("Value not found"));
+        }
+
+        [Fact]
+        public async Task ToResultAsync_ShouldPropagateException_WhenTaskFaulted()
+        {
+            var exception = new InvalidOperationException("Unexpected failure");
+            var optional = Task.FromException<Optional<int>>(exception);
+
+            var result = await Assert.ThrowsAsync<InvalidOperationException>(
+                () => optional.ToResultAsync("Value not found"));
+
+            Assert.Same(exception, result);
+        }
+
+        [Fact]
+        public async Task ToResultAsync_ShouldNotInvokeErrorFactory_WhenTaskCancelled()
+        {
+            using var cts = new CancellationTokenSource();
+            cts.Cancel();
+
+            var optional = Task.FromCanceled<Optional<int>>(cts.Token);
+            var calls = 0;
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                () => optional.ToResultAsync(() =>
+                {
+                    calls++;
+                    return "Value not found";
+                }));
+
+            Assert.Equal(0, calls);
+        }
+
+        [Fact]
+        public async Task ToResultAsync_ShouldNotInvokeErrorFactory_WhenTaskFaulted()
+        {
+            var exception = new InvalidOperationException("Unexpected failure");
+            var optional = Task.FromException<Optional<int>>(exception);
+            var calls = 0;
+
+            var result = await Assert.ThrowsAsync<InvalidOperationException>(
+                () => optional.ToResultAsync(() =>
+                {
+                    calls++;
+                    return "Value not found";
+                }));
+
+            Assert.Same(exception, result);
+            Assert.Equal(0, calls);
         }
     }
 }
