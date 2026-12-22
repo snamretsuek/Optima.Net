@@ -20,6 +20,8 @@ namespace Optima.Net.Result
                     "This Result was created using Fail(error). " +
                     "Use Fail(value, error) to preserve the value.");
 
+        public bool HasValue => _hasValue;
+
         public TError Error =>
             IsFailure
                 ? _error

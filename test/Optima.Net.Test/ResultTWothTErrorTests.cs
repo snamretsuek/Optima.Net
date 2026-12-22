@@ -929,6 +929,460 @@ namespace Optima.Net.Test
             Assert.Equal(failure ? 1 : 0, failureCalls);
         }
 
+        [Fact]
+        public void MapError_WhenOk_PreservesValueAndDoesNotInvokeMapper()
+        {
+            var result = Result<int, string>.Ok(42);
+            var mapperCalled = false;
+
+            var mapped = result.MapError(err =>
+            {
+                mapperCalled = true;
+                return err.Length;
+            });
+
+            Assert.True(mapped.IsSuccess);
+            Assert.True(mapped.HasValue);
+            Assert.Equal(42, mapped.Value);
+            Assert.False(mapperCalled);
+        }
+
+        [Fact]
+        public void MapError_WhenFailWithoutValue_MapsErrorAndPreservesNoValueState()
+        {
+            var result = Result<int, string>.Fail("ERR01");
+
+            var mapped = result.MapError(err => $"{err}_MAPPED");
+
+            Assert.True(mapped.IsFailure);
+            Assert.False(mapped.HasValue);
+            Assert.Equal("ERR01_MAPPED", mapped.Error);
+            Assert.Throws<InvalidOperationException>(() => _ = mapped.Value);
+        }
+
+        [Fact]
+        public void MapError_WhenFailWithValue_MapsErrorAndPreservesPartialValue()
+        {
+            var result = Result<int, string>.Fail(99, "ERR02");
+
+            var mapped = result.MapError(err => $"{err}_MAPPED");
+
+            Assert.True(mapped.IsFailure);
+            Assert.True(mapped.HasValue);
+            Assert.Equal(99, mapped.Value);
+            Assert.Equal("ERR02_MAPPED", mapped.Error);
+        }
+
+        [Fact]
+        public void MapError_WhenResultIsNull_ThrowsArgumentNullException()
+        {
+            Result<int, string> result = null!;
+
+            Assert.Throws<ArgumentNullException>(() => result.MapError(err => err.Length));
+        }
+
+        [Fact]
+        public void MapError_WhenMapperIsNull_ThrowsArgumentNullException()
+        {
+            var result = Result<int, string>.Fail("ERR");
+            Func<string, int> mapper = null!;
+
+            Assert.Throws<ArgumentNullException>(() => result.MapError(mapper));
+        }
+
+        [Fact]
+        public async Task MapErrorAsync_TaskResultWithSyncMapper_WhenOk_PreservesValueAndSkipsMapper()
+        {
+            var resultTask = Task.FromResult(Result<int, string>.Ok(10));
+            var mapperCalled = false;
+
+            var mapped = await resultTask.MapErrorAsync(err =>
+            {
+                mapperCalled = true;
+                return err.Length;
+            });
+
+            Assert.True(mapped.IsSuccess);
+            Assert.True(mapped.HasValue);
+            Assert.Equal(10, mapped.Value);
+            Assert.False(mapperCalled);
+        }
+
+        [Fact]
+        public async Task MapErrorAsync_TaskResultWithSyncMapper_WhenFailWithoutValue_MapsError()
+        {
+            var resultTask = Task.FromResult(Result<int, string>.Fail("ERR01"));
+
+            var mapped = await resultTask.MapErrorAsync(err => err.Length);
+
+            Assert.True(mapped.IsFailure);
+            Assert.False(mapped.HasValue);
+            Assert.Equal(5, mapped.Error);
+        }
+
+        [Fact]
+        public async Task MapErrorAsync_TaskResultWithSyncMapper_WhenFailWithValue_MapsErrorAndPreservesValue()
+        {
+            var resultTask = Task.FromResult(Result<int, string>.Fail(77, "ERR01"));
+
+            var mapped = await resultTask.MapErrorAsync(err => err.Length);
+
+            Assert.True(mapped.IsFailure);
+            Assert.True(mapped.HasValue);
+            Assert.Equal(77, mapped.Value);
+            Assert.Equal(5, mapped.Error);
+        }
+
+        [Fact]
+        public async Task MapErrorAsync_TaskResultWithSyncMapper_WhenTaskOrMapperIsNull_ThrowsArgumentNullException()
+        {
+            Task<Result<int, string>> nullTask = null!;
+            var validTask = Task.FromResult(Result<int, string>.Fail("ERR"));
+            Func<string, int> nullMapper = null!;
+
+            await Assert.ThrowsAsync<ArgumentNullException>(() => nullTask.MapErrorAsync(err => err.Length));
+            await Assert.ThrowsAsync<ArgumentNullException>(() => validTask.MapErrorAsync(nullMapper));
+        }
+
+        [Fact]
+        public async Task MapErrorAsync_SyncResultWithTaskMapper_WhenOk_PreservesValueAndSkipsMapper()
+        {
+            var result = Result<int, string>.Ok(15);
+            var mapperCalled = false;
+
+            var mapped = await result.MapErrorAsync(err =>
+            {
+                mapperCalled = true;
+                return Task.FromResult(err.Length);
+            });
+
+            Assert.True(mapped.IsSuccess);
+            Assert.True(mapped.HasValue);
+            Assert.Equal(15, mapped.Value);
+            Assert.False(mapperCalled);
+        }
+
+        [Fact]
+        public async Task MapErrorAsync_SyncResultWithTaskMapper_WhenFailWithoutValue_MapsError()
+        {
+            var result = Result<int, string>.Fail("FAIL");
+
+            var mapped = await result.MapErrorAsync(err => Task.FromResult($"{err}_ASYNC"));
+
+            Assert.True(mapped.IsFailure);
+            Assert.False(mapped.HasValue);
+            Assert.Equal("FAIL_ASYNC", mapped.Error);
+        }
+
+        [Fact]
+        public async Task MapErrorAsync_SyncResultWithTaskMapper_WhenFailWithValue_MapsErrorAndPreservesValue()
+        {
+            var result = Result<int, string>.Fail(33, "FAIL");
+
+            var mapped = await result.MapErrorAsync(err => Task.FromResult($"{err}_ASYNC"));
+
+            Assert.True(mapped.IsFailure);
+            Assert.True(mapped.HasValue);
+            Assert.Equal(33, mapped.Value);
+            Assert.Equal("FAIL_ASYNC", mapped.Error);
+        }
+
+        [Fact]
+        public async Task MapErrorAsync_SyncResultWithTaskMapper_WhenResultOrMapperIsNull_ThrowsArgumentNullException()
+        {
+            Result<int, string> nullResult = null!;
+            var validResult = Result<int, string>.Fail("ERR");
+            Func<string, Task<int>> nullMapper = null!;
+
+            await Assert.ThrowsAsync<ArgumentNullException>(() => nullResult.MapErrorAsync(err => Task.FromResult(err.Length)));
+            await Assert.ThrowsAsync<ArgumentNullException>(() => validResult.MapErrorAsync(nullMapper));
+        }
+
+        [Fact]
+        public async Task MapErrorAsync_SyncResultWithCancellableTaskMapper_WhenOk_PreservesValueAndSkipsMapper()
+        {
+            var result = Result<int, string>.Ok(20);
+            using var cts = new CancellationTokenSource();
+            var mapperCalled = false;
+
+            var mapped = await result.MapErrorAsync((err, _) =>
+            {
+                mapperCalled = true;
+                return Task.FromResult(err.Length);
+            }, cts.Token);
+
+            Assert.True(mapped.IsSuccess);
+            Assert.Equal(20, mapped.Value);
+            Assert.False(mapperCalled);
+        }
+
+        [Fact]
+        public async Task MapErrorAsync_SyncResultWithCancellableTaskMapper_WhenFail_ForwardsTokenAndPreservesPartialValue()
+        {
+            var result = Result<int, string>.Fail(55, "ERR_CT");
+            using var cts = new CancellationTokenSource();
+            CancellationToken observedToken = default;
+
+            var mapped = await result.MapErrorAsync((err, ct) =>
+            {
+                observedToken = ct;
+                return Task.FromResult($"{err}_DONE");
+            }, cts.Token);
+
+            Assert.Equal(cts.Token, observedToken);
+            Assert.True(mapped.IsFailure);
+            Assert.True(mapped.HasValue);
+            Assert.Equal(55, mapped.Value);
+            Assert.Equal("ERR_CT_DONE", mapped.Error);
+        }
+
+        [Fact]
+        public async Task MapErrorAsync_SyncResultWithCancellableTaskMapper_WhenResultOrMapperIsNull_ThrowsArgumentNullException()
+        {
+            Result<int, string> nullResult = null!;
+            var validResult = Result<int, string>.Fail("ERR");
+            Func<string, CancellationToken, Task<int>> nullMapper = null!;
+
+            await Assert.ThrowsAsync<ArgumentNullException>(() => nullResult.MapErrorAsync((err, _) => Task.FromResult(err.Length)));
+            await Assert.ThrowsAsync<ArgumentNullException>(() => validResult.MapErrorAsync(nullMapper));
+        }
+
+        [Fact]
+        public async Task MapErrorAsync_TaskResultWithTaskMapper_WhenOk_PreservesValueAndSkipsMapper()
+        {
+            var resultTask = Task.FromResult(Result<int, string>.Ok(25));
+            var mapperCalled = false;
+
+            var mapped = await resultTask.MapErrorAsync(err =>
+            {
+                mapperCalled = true;
+                return Task.FromResult(err.Length);
+            });
+
+            Assert.True(mapped.IsSuccess);
+            Assert.Equal(25, mapped.Value);
+            Assert.False(mapperCalled);
+        }
+
+        [Fact]
+        public async Task MapErrorAsync_TaskResultWithTaskMapper_WhenFailWithAndWithoutValue_MapsErrorCorrectly()
+        {
+            var failNoValue = Task.FromResult(Result<int, string>.Fail("A"));
+            var failWithValue = Task.FromResult(Result<int, string>.Fail(88, "B"));
+
+            var mappedNoValue = await failNoValue.MapErrorAsync(err => Task.FromResult($"{err}1"));
+            var mappedWithValue = await failWithValue.MapErrorAsync(err => Task.FromResult($"{err}2"));
+
+            Assert.True(mappedNoValue.IsFailure);
+            Assert.False(mappedNoValue.HasValue);
+            Assert.Equal("A1", mappedNoValue.Error);
+
+            Assert.True(mappedWithValue.IsFailure);
+            Assert.True(mappedWithValue.HasValue);
+            Assert.Equal(88, mappedWithValue.Value);
+            Assert.Equal("B2", mappedWithValue.Error);
+        }
+
+        [Fact]
+        public async Task MapErrorAsync_TaskResultWithTaskMapper_WhenTaskOrMapperIsNull_ThrowsArgumentNullException()
+        {
+            Task<Result<int, string>> nullTask = null!;
+            var validTask = Task.FromResult(Result<int, string>.Fail("ERR"));
+            Func<string, Task<int>> nullMapper = null!;
+
+            await Assert.ThrowsAsync<ArgumentNullException>(() => nullTask.MapErrorAsync(err => Task.FromResult(err.Length)));
+            await Assert.ThrowsAsync<ArgumentNullException>(() => validTask.MapErrorAsync(nullMapper));
+        }
+
+        [Fact]
+        public async Task MapErrorAsync_TaskResultWithCancellableTaskMapper_WhenOk_PreservesValueAndSkipsMapper()
+        {
+            var resultTask = Task.FromResult(Result<int, string>.Ok(30));
+            using var cts = new CancellationTokenSource();
+            var mapperCalled = false;
+
+            var mapped = await resultTask.MapErrorAsync((err, _) =>
+            {
+                mapperCalled = true;
+                return Task.FromResult(err.Length);
+            }, cts.Token);
+
+            Assert.True(mapped.IsSuccess);
+            Assert.Equal(30, mapped.Value);
+            Assert.False(mapperCalled);
+        }
+
+        [Fact]
+        public async Task MapErrorAsync_TaskResultWithCancellableTaskMapper_WhenFail_ForwardsTokenAndPreservesPartialValue()
+        {
+            var resultTask = Task.FromResult(Result<int, string>.Fail(66, "TASK_CT"));
+            using var cts = new CancellationTokenSource();
+            CancellationToken observedToken = default;
+
+            var mapped = await resultTask.MapErrorAsync((err, ct) =>
+            {
+                observedToken = ct;
+                return Task.FromResult($"{err}_OK");
+            }, cts.Token);
+
+            Assert.Equal(cts.Token, observedToken);
+            Assert.True(mapped.IsFailure);
+            Assert.True(mapped.HasValue);
+            Assert.Equal(66, mapped.Value);
+            Assert.Equal("TASK_CT_OK", mapped.Error);
+        }
+
+        [Fact]
+        public async Task MapErrorAsync_TaskResultWithCancellableTaskMapper_WhenTaskOrMapperIsNull_ThrowsArgumentNullException()
+        {
+            Task<Result<int, string>> nullTask = null!;
+            var validTask = Task.FromResult(Result<int, string>.Fail("ERR"));
+            Func<string, CancellationToken, Task<int>> nullMapper = null!;
+
+            await Assert.ThrowsAsync<ArgumentNullException>(() => nullTask.MapErrorAsync((err, _) => Task.FromResult(err.Length)));
+            await Assert.ThrowsAsync<ArgumentNullException>(() => validTask.MapErrorAsync(nullMapper));
+        }
+
+        [Fact]
+        public async Task MapErrorAsync_ValueTaskResultWithSyncMapper_WhenOk_PreservesValueAndSkipsMapper()
+        {
+            var resultTask = new ValueTask<Result<int, string>>(Result<int, string>.Ok(35));
+            var mapperCalled = false;
+
+            var mapped = await resultTask.MapErrorAsync(err =>
+            {
+                mapperCalled = true;
+                return err.Length;
+            });
+
+            Assert.True(mapped.IsSuccess);
+            Assert.Equal(35, mapped.Value);
+            Assert.False(mapperCalled);
+        }
+
+        [Fact]
+        public async Task MapErrorAsync_ValueTaskResultWithSyncMapper_WhenFailWithAndWithoutValue_MapsErrorCorrectly()
+        {
+            var failNoValue = new ValueTask<Result<int, string>>(Result<int, string>.Fail("VT1"));
+            var failWithValue = new ValueTask<Result<int, string>>(Result<int, string>.Fail(101, "VT2"));
+
+            var mappedNoValue = await failNoValue.MapErrorAsync(err => $"{err}_MAPPED");
+            var mappedWithValue = await failWithValue.MapErrorAsync(err => $"{err}_MAPPED");
+
+            Assert.True(mappedNoValue.IsFailure);
+            Assert.False(mappedNoValue.HasValue);
+            Assert.Equal("VT1_MAPPED", mappedNoValue.Error);
+
+            Assert.True(mappedWithValue.IsFailure);
+            Assert.True(mappedWithValue.HasValue);
+            Assert.Equal(101, mappedWithValue.Value);
+            Assert.Equal("VT2_MAPPED", mappedWithValue.Error);
+        }
+
+        [Fact]
+        public async Task MapErrorAsync_ValueTaskResultWithSyncMapper_WhenMapperIsNull_ThrowsArgumentNullException()
+        {
+            var validTask = new ValueTask<Result<int, string>>(Result<int, string>.Fail("ERR"));
+            Func<string, int> nullMapper = null!;
+
+            await Assert.ThrowsAsync<ArgumentNullException>(async () => await validTask.MapErrorAsync(nullMapper));
+        }
+
+        [Fact]
+        public async Task MapErrorAsync_SyncResultWithValueTaskMapper_WhenOk_PreservesValueAndSkipsMapper()
+        {
+            var result = Result<int, string>.Ok(40);
+            var mapperCalled = false;
+
+            var mapped = await result.MapErrorAsync(err =>
+            {
+                mapperCalled = true;
+                return new ValueTask<int>(err.Length);
+            });
+
+            Assert.True(mapped.IsSuccess);
+            Assert.Equal(40, mapped.Value);
+            Assert.False(mapperCalled);
+        }
+
+        [Fact]
+        public async Task MapErrorAsync_SyncResultWithValueTaskMapper_WhenFailWithAndWithoutValue_MapsErrorCorrectly()
+        {
+            var failNoValue = Result<int, string>.Fail("E1");
+            var failWithValue = Result<int, string>.Fail(202, "E2");
+
+            var mappedNoValue = await failNoValue.MapErrorAsync(err => new ValueTask<string>($"{err}_VT"));
+            var mappedWithValue = await failWithValue.MapErrorAsync(err => new ValueTask<string>($"{err}_VT"));
+
+            Assert.True(mappedNoValue.IsFailure);
+            Assert.False(mappedNoValue.HasValue);
+            Assert.Equal("E1_VT", mappedNoValue.Error);
+
+            Assert.True(mappedWithValue.IsFailure);
+            Assert.True(mappedWithValue.HasValue);
+            Assert.Equal(202, mappedWithValue.Value);
+            Assert.Equal("E2_VT", mappedWithValue.Error);
+        }
+
+        [Fact]
+        public async Task MapErrorAsync_SyncResultWithValueTaskMapper_WhenResultOrMapperIsNull_ThrowsArgumentNullException()
+        {
+            Result<int, string> nullResult = null!;
+            var validResult = Result<int, string>.Fail("ERR");
+            Func<string, ValueTask<int>> nullMapper = null!;
+
+            await Assert.ThrowsAsync<ArgumentNullException>(async () => await nullResult.MapErrorAsync(err => new ValueTask<int>(err.Length)));
+            await Assert.ThrowsAsync<ArgumentNullException>(async () => await validResult.MapErrorAsync(nullMapper));
+        }
+
+        [Fact]
+        public async Task MapErrorAsync_ValueTaskResultWithValueTaskMapper_WhenOk_PreservesValueAndSkipsMapper()
+        {
+            var resultTask = new ValueTask<Result<int, string>>(Result<int, string>.Ok(45));
+            var mapperCalled = false;
+
+            var mapped = await resultTask.MapErrorAsync(err =>
+            {
+                mapperCalled = true;
+                return new ValueTask<int>(err.Length);
+            });
+
+            Assert.True(mapped.IsSuccess);
+            Assert.Equal(45, mapped.Value);
+            Assert.False(mapperCalled);
+        }
+
+        [Fact]
+        public async Task MapErrorAsync_ValueTaskResultWithValueTaskMapper_WhenFailWithAndWithoutValue_MapsErrorCorrectly()
+        {
+            var failNoValue = new ValueTask<Result<int, string>>(Result<int, string>.Fail("V1"));
+            var failWithValue = new ValueTask<Result<int, string>>(Result<int, string>.Fail(303, "V2"));
+
+            var mappedNoValue = await failNoValue.MapErrorAsync(err => new ValueTask<string>($"{err}_VT"));
+            var mappedWithValue = await failWithValue.MapErrorAsync(err => new ValueTask<string>($"{err}_VT"));
+
+            Assert.True(mappedNoValue.IsFailure);
+            Assert.False(mappedNoValue.HasValue);
+            Assert.Equal("V1_VT", mappedNoValue.Error);
+
+            Assert.True(mappedWithValue.IsFailure);
+            Assert.True(mappedWithValue.HasValue);
+            Assert.Equal(303, mappedWithValue.Value);
+            Assert.Equal("V2_VT", mappedWithValue.Error);
+        }
+
+        [Fact]
+        public async Task MapErrorAsync_ValueTaskResultWithValueTaskMapper_WhenMapperIsNull_ThrowsArgumentNullException()
+        {
+            var validTask = new ValueTask<Result<int, string>>(Result<int, string>.Fail("ERR"));
+            Func<string, ValueTask<int>> nullMapper = null!;
+
+            await Assert.ThrowsAsync<ArgumentNullException>(async () => await validTask.MapErrorAsync(nullMapper));
+        }
+
+
+
+
         private static Task<Result<Input, TestError>> RunThen(
             Result<Input, TestError> result,
             Func<Input, CancellationToken, Task<Result<Input, TestError>>> validate,
