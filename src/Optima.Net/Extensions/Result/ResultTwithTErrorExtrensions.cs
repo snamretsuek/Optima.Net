@@ -1234,5 +1234,347 @@ namespace Optima.Net.Extensions.Result
                 ? result
                 : Result<T, TError>.Fail(value, errorFactory());
         }
+
+        /// <summary>
+        /// Transforms the error value of a failed <see cref="Result{T, TError}"/> using the specified synchronous mapper,
+        /// while preserving the success value or any value attached to a partial failure.
+        /// </summary>
+        /// <typeparam name="T">The type of the result value.</typeparam>
+        /// <typeparam name="TError">The type of the original error.</typeparam>
+        /// <typeparam name="TNewError">The type of the mapped error.</typeparam>
+        /// <param name="result">The result whose error should be mapped if it represents a failure.</param>
+        /// <param name="mapper">The function used to transform the error value.</param>
+        /// <returns>
+        /// A successful <see cref="Result{T, TNewError}"/> carrying the original value if <paramref name="result"/> succeeded;
+        /// otherwise, a failed <see cref="Result{T, TNewError}"/> containing the mapped error and any preserved value.
+        /// </returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="result"/> or <paramref name="mapper"/> is <see langword="null"/>.</exception>
+        public static Result<T, TNewError> MapError<T, TError, TNewError>(
+            this Result<T, TError> result,
+            Func<TError, TNewError> mapper)
+        {
+            ArgumentNullException.ThrowIfNull(result);
+            ArgumentNullException.ThrowIfNull(mapper);
+
+            if (result.IsSuccess)
+                return Result<T, TNewError>.Ok(result.Value);
+
+            var mappedError = mapper(result.Error);
+
+            return result.HasValue
+                ? Result<T, TNewError>.Fail(result.Value, mappedError)
+                : Result<T, TNewError>.Fail(mappedError);
+        }
+
+        /// <summary>
+        /// Asynchronously awaits a <see cref="Task{TResult}"/> of <see cref="Result{T, TError}"/> and transforms its error value
+        /// using the specified synchronous mapper.
+        /// </summary>
+        /// <typeparam name="T">The type of the result value.</typeparam>
+        /// <typeparam name="TError">The type of the original error.</typeparam>
+        /// <typeparam name="TNewError">The type of the mapped error.</typeparam>
+        /// <param name="resultTask">The task producing the result whose error should be mapped.</param>
+        /// <param name="mapper">The synchronous function used to transform the error value.</param>
+        /// <returns>
+        /// A task representing the asynchronous operation, containing a <see cref="Result{T, TNewError}"/> with either
+        /// the original success value or the mapped error (and any preserved failure value).
+        /// </returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="resultTask"/> or <paramref name="mapper"/> is <see langword="null"/>.</exception>
+        public static async Task<Result<T, TNewError>> MapErrorAsync<T, TError, TNewError>(
+            this Task<Result<T, TError>> resultTask,
+            Func<TError, TNewError> mapper)
+        {
+            ArgumentNullException.ThrowIfNull(resultTask);
+            ArgumentNullException.ThrowIfNull(mapper);
+
+            var result = await resultTask.ConfigureAwait(false);
+            return result.MapError(mapper);
+        }
+
+        /// <summary>
+        /// Transforms the error value of a failed <see cref="Result{T, TError}"/> using the specified asynchronous mapper,
+        /// while preserving the success value or any value attached to a partial failure.
+        /// </summary>
+        /// <typeparam name="T">The type of the result value.</typeparam>
+        /// <typeparam name="TError">The type of the original error.</typeparam>
+        /// <typeparam name="TNewError">The type of the mapped error.</typeparam>
+        /// <param name="result">The result whose error should be mapped if it represents a failure.</param>
+        /// <param name="mapper">The asynchronous function used to transform the error value.</param>
+        /// <returns>
+        /// A task representing the asynchronous operation, containing a <see cref="Result{T, TNewError}"/> with either
+        /// the original success value or the mapped error (and any preserved failure value).
+        /// </returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="result"/> or <paramref name="mapper"/> is <see langword="null"/>.</exception>
+        public static async Task<Result<T, TNewError>> MapErrorAsync<T, TError, TNewError>(
+            this Result<T, TError> result,
+            Func<TError, Task<TNewError>> mapper)
+        {
+            ArgumentNullException.ThrowIfNull(result);
+            ArgumentNullException.ThrowIfNull(mapper);
+
+            if (result.IsSuccess)
+                return Result<T, TNewError>.Ok(result.Value);
+
+            var mappedError = await mapper(result.Error).ConfigureAwait(false);
+
+            return result.HasValue
+                ? Result<T, TNewError>.Fail(result.Value, mappedError)
+                : Result<T, TNewError>.Fail(mappedError);
+        }
+
+        /// <summary>
+        /// Transforms the error value of a failed <see cref="Result{T, TError}"/> using the specified cancellable asynchronous mapper,
+        /// while preserving the success value or any value attached to a partial failure.
+        /// </summary>
+        /// <typeparam name="T">The type of the result value.</typeparam>
+        /// <typeparam name="TError">The type of the original error.</typeparam>
+        /// <typeparam name="TNewError">The type of the mapped error.</typeparam>
+        /// <param name="result">The result whose error should be mapped if it represents a failure.</param>
+        /// <param name="mapper">The cancellable asynchronous function used to transform the error value.</param>
+        /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+        /// <returns>
+        /// A task representing the asynchronous operation, containing a <see cref="Result{T, TNewError}"/> with either
+        /// the original success value or the mapped error (and any preserved failure value).
+        /// </returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="result"/> or <paramref name="mapper"/> is <see langword="null"/>.</exception>
+        public static async Task<Result<T, TNewError>> MapErrorAsync<T, TError, TNewError>(
+            this Result<T, TError> result,
+            Func<TError, CancellationToken, Task<TNewError>> mapper,
+            CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(result);
+            ArgumentNullException.ThrowIfNull(mapper);
+
+            if (result.IsSuccess)
+                return Result<T, TNewError>.Ok(result.Value);
+
+            var mappedError = await mapper(result.Error, cancellationToken).ConfigureAwait(false);
+
+            return result.HasValue
+                ? Result<T, TNewError>.Fail(result.Value, mappedError)
+                : Result<T, TNewError>.Fail(mappedError);
+        }
+
+        /// <summary>
+        /// Asynchronously awaits a <see cref="Task{TResult}"/> of <see cref="Result{T, TError}"/> and transforms its error value
+        /// using the specified asynchronous mapper.
+        /// </summary>
+        /// <typeparam name="T">The type of the result value.</typeparam>
+        /// <typeparam name="TError">The type of the original error.</typeparam>
+        /// <typeparam name="TNewError">The type of the mapped error.</typeparam>
+        /// <param name="resultTask">The task producing the result whose error should be mapped.</param>
+        /// <param name="mapper">The asynchronous function used to transform the error value.</param>
+        /// <returns>
+        /// A task representing the asynchronous operation, containing a <see cref="Result{T, TNewError}"/> with either
+        /// the original success value or the mapped error (and any preserved failure value).
+        /// </returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="resultTask"/> or <paramref name="mapper"/> is <see langword="null"/>.</exception>
+        public static async Task<Result<T, TNewError>> MapErrorAsync<T, TError, TNewError>(
+            this Task<Result<T, TError>> resultTask,
+            Func<TError, Task<TNewError>> mapper)
+        {
+            ArgumentNullException.ThrowIfNull(resultTask);
+            ArgumentNullException.ThrowIfNull(mapper);
+
+            var result = await resultTask.ConfigureAwait(false);
+            return await result.MapErrorAsync(mapper).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Asynchronously awaits a <see cref="Task{TResult}"/> of <see cref="Result{T, TError}"/> and transforms its error value
+        /// using the specified cancellable asynchronous mapper.
+        /// </summary>
+        /// <typeparam name="T">The type of the result value.</typeparam>
+        /// <typeparam name="TError">The type of the original error.</typeparam>
+        /// <typeparam name="TNewError">The type of the mapped error.</typeparam>
+        /// <param name="resultTask">The task producing the result whose error should be mapped.</param>
+        /// <param name="mapper">The cancellable asynchronous function used to transform the error value.</param>
+        /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+        /// <returns>
+        /// A task representing the asynchronous operation, containing a <see cref="Result{T, TNewError}"/> with either
+        /// the original success value or the mapped error (and any preserved failure value).
+        /// </returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="resultTask"/> or <paramref name="mapper"/> is <see langword="null"/>.</exception>
+        public static async Task<Result<T, TNewError>> MapErrorAsync<T, TError, TNewError>(
+            this Task<Result<T, TError>> resultTask,
+            Func<TError, CancellationToken, Task<TNewError>> mapper,
+            CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(resultTask);
+            ArgumentNullException.ThrowIfNull(mapper);
+
+            var result = await resultTask.ConfigureAwait(false);
+            return await result
+                .MapErrorAsync(mapper, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Asynchronously awaits a <see cref="ValueTask{TResult}"/> of <see cref="Result{T, TError}"/> and transforms its error value
+        /// using the specified synchronous mapper.
+        /// </summary>
+        /// <typeparam name="T">The type of the result value.</typeparam>
+        /// <typeparam name="TError">The type of the original error.</typeparam>
+        /// <typeparam name="TNewError">The type of the mapped error.</typeparam>
+        /// <param name="resultTask">The value task producing the result whose error should be mapped.</param>
+        /// <param name="mapper">The synchronous function used to transform the error value.</param>
+        /// <returns>
+        /// A value task representing the asynchronous operation, containing a <see cref="Result{T, TNewError}"/> with either
+        /// the original success value or the mapped error (and any preserved failure value).
+        /// </returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="mapper"/> is <see langword="null"/>.</exception>
+        public static async ValueTask<Result<T, TNewError>> MapErrorAsync<T, TError, TNewError>(
+            this ValueTask<Result<T, TError>> resultTask,
+            Func<TError, TNewError> mapper)
+        {
+            ArgumentNullException.ThrowIfNull(mapper);
+
+            var result = await resultTask.ConfigureAwait(false);
+            return result.MapError(mapper);
+        }
+
+        /// <summary>
+        /// Transforms the error value of a failed <see cref="Result{T, TError}"/> using the specified <see cref="ValueTask{TResult}"/>-returning mapper,
+        /// while preserving the success value or any value attached to a partial failure.
+        /// </summary>
+        /// <typeparam name="T">The type of the result value.</typeparam>
+        /// <typeparam name="TError">The type of the original error.</typeparam>
+        /// <typeparam name="TNewError">The type of the mapped error.</typeparam>
+        /// <param name="result">The result whose error should be mapped if it represents a failure.</param>
+        /// <param name="mapper">The asynchronous function used to transform the error value.</param>
+        /// <returns>
+        /// A value task representing the asynchronous operation, containing a <see cref="Result{T, TNewError}"/> with either
+        /// the original success value or the mapped error (and any preserved failure value).
+        /// </returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="result"/> or <paramref name="mapper"/> is <see langword="null"/>.</exception>
+        public static async ValueTask<Result<T, TNewError>> MapErrorAsync<T, TError, TNewError>(
+            this Result<T, TError> result,
+            Func<TError, ValueTask<TNewError>> mapper)
+        {
+            ArgumentNullException.ThrowIfNull(result);
+            ArgumentNullException.ThrowIfNull(mapper);
+
+            if (result.IsSuccess)
+                return Result<T, TNewError>.Ok(result.Value);
+
+            var mappedError = await mapper(result.Error).ConfigureAwait(false);
+
+            return result.HasValue
+                ? Result<T, TNewError>.Fail(result.Value, mappedError)
+                : Result<T, TNewError>.Fail(mappedError);
+        }
+
+        /// <summary>
+        /// Asynchronously awaits a <see cref="ValueTask{TResult}"/> of <see cref="Result{T, TError}"/> and transforms its error value
+        /// using the specified <see cref="ValueTask{TResult}"/>-returning mapper.
+        /// </summary>
+        /// <typeparam name="T">The type of the result value.</typeparam>
+        /// <typeparam name="TError">The type of the original error.</typeparam>
+        /// <typeparam name="TNewError">The type of the mapped error.</typeparam>
+        /// <param name="resultTask">The value task producing the result whose error should be mapped.</param>
+        /// <param name="mapper">The asynchronous function used to transform the error value.</param>
+        /// <returns>
+        /// A value task representing the asynchronous operation, containing a <see cref="Result{T, TNewError}"/> with either
+        /// the original success value or the mapped error (and any preserved failure value).
+        /// </returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="mapper"/> is <see langword="null"/>.</exception>
+        public static async ValueTask<Result<T, TNewError>> MapErrorAsync<T, TError, TNewError>(
+            this ValueTask<Result<T, TError>> resultTask,
+            Func<TError, ValueTask<TNewError>> mapper)
+        {
+            ArgumentNullException.ThrowIfNull(mapper);
+
+            var result = await resultTask.ConfigureAwait(false);
+            return await result.MapErrorAsync(mapper).ConfigureAwait(false);
+        }
+
+
+        /// <summary>
+        /// Transforms the error value of a failed <see cref="Result{T, TError}"/> using the specified cancellable
+        /// <see cref="ValueTask{TResult}"/>-returning mapper, while preserving the success value or any value
+        /// attached to a partial failure.
+        /// </summary>
+        /// <typeparam name="T">The type of the result value.</typeparam>
+        /// <typeparam name="TError">The type of the original error.</typeparam>
+        /// <typeparam name="TNewError">The type of the mapped error.</typeparam>
+        /// <param name="result">The result whose error should be mapped if it represents a failure.</param>
+        /// <param name="mapper">The cancellable asynchronous function used to transform the error value.</param>
+        /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+        /// <returns>
+        /// A value task representing the asynchronous operation, containing a <see cref="Result{T, TNewError}"/> with either
+        /// the original success value or the mapped error (and any preserved failure value).
+        /// </returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="result"/> or <paramref name="mapper"/> is <see langword="null"/>.</exception>
+        public static ValueTask<Result<T, TNewError>> MapErrorAsync<T, TError, TNewError>(
+            this Result<T, TError> result,
+            Func<TError, CancellationToken, ValueTask<TNewError>> mapper,
+            CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(result);
+            ArgumentNullException.ThrowIfNull(mapper);
+
+            if (result.IsSuccess)
+                return ValueTask.FromResult(Result<T, TNewError>.Ok(result.Value));
+
+            var mapperTask = mapper(result.Error, cancellationToken);
+
+            if (mapperTask.IsCompletedSuccessfully)
+            {
+                var mappedError = mapperTask.Result;
+                return ValueTask.FromResult(
+                    result.HasValue
+                        ? Result<T, TNewError>.Fail(result.Value, mappedError)
+                        : Result<T, TNewError>.Fail(mappedError));
+            }
+
+            return AwaitMapperAsync(result, mapperTask);
+
+            static async ValueTask<Result<T, TNewError>> AwaitMapperAsync(
+                Result<T, TError> failedResult,
+                ValueTask<TNewError> pendingMapperTask)
+            {
+                var mappedError = await pendingMapperTask.ConfigureAwait(false);
+                return failedResult.HasValue
+                    ? Result<T, TNewError>.Fail(failedResult.Value, mappedError)
+                    : Result<T, TNewError>.Fail(mappedError);
+            }
+        }
+
+        /// <summary>
+        /// Asynchronously awaits a <see cref="ValueTask{TResult}"/> of <see cref="Result{T, TError}"/> and transforms its error value
+        /// using the specified cancellable <see cref="ValueTask{TResult}"/>-returning mapper.
+        /// </summary>
+        /// <typeparam name="T">The type of the result value.</typeparam>
+        /// <typeparam name="TError">The type of the original error.</typeparam>
+        /// <typeparam name="TNewError">The type of the mapped error.</typeparam>
+        /// <param name="resultTask">The value task producing the result whose error should be mapped.</param>
+        /// <param name="mapper">The cancellable asynchronous function used to transform the error value.</param>
+        /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+        /// <returns>
+        /// A value task representing the asynchronous operation, containing a <see cref="Result{T, TNewError}"/> with either
+        /// the original success value or the mapped error (and any preserved failure value).
+        /// </returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="mapper"/> is <see langword="null"/>.</exception>
+        public static ValueTask<Result<T, TNewError>> MapErrorAsync<T, TError, TNewError>(
+            this ValueTask<Result<T, TError>> resultTask,
+            Func<TError, CancellationToken, ValueTask<TNewError>> mapper,
+            CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(mapper);
+
+            if (resultTask.IsCompletedSuccessfully)
+                return resultTask.Result.MapErrorAsync(mapper, cancellationToken);
+
+            return AwaitResultAndMapAsync(resultTask, mapper, cancellationToken);
+
+            static async ValueTask<Result<T, TNewError>> AwaitResultAndMapAsync(
+                ValueTask<Result<T, TError>> pendingResultTask,
+                Func<TError, CancellationToken, ValueTask<TNewError>> errorMapper,
+                CancellationToken ct)
+            {
+                var result = await pendingResultTask.ConfigureAwait(false);
+                return await result.MapErrorAsync(errorMapper, ct).ConfigureAwait(false);
+            }
+        }
     }
 }
